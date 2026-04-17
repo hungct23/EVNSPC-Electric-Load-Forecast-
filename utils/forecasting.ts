@@ -1,4 +1,5 @@
 import { LoadDataPoint, ForecastPoint, ForecastConfig } from '../types';
+import { checkHoliday } from './dataProcessing';
 
 // --- MACHINE LEARNING CORE ---
 
@@ -18,6 +19,7 @@ const extractFeatures = (
     temp: number, 
     humidity: number,
     dayOfWeek: number,
+    isHoliday: boolean,
     gIndex: number,
     historyMap: Map<number, number>
 ): number[] | null => {
@@ -44,6 +46,18 @@ const extractFeatures = (
     // Cyclical Time Features (0-47 to Sin/Cos)
     const timeAngle = (gIndex / 48) * 2 * Math.PI;
     const dayAngle = (dayOfWeek / 7) * 2 * Math.PI;
+    
+    const dateObj = new Date(targetTime);
+    const month = dateObj.getMonth();
+    const monthAngle = (month / 12) * 2 * Math.PI;
+
+    // Additional Features: Peak/Off-Peak hours
+    const hour = Math.floor((gIndex - 1) / 2);
+    const isPeak = (hour >= 9 && hour <= 11) || (hour >= 17 && hour <= 20);
+    const isOffPeak = (hour >= 0 && hour <= 4);
+
+    // Additional Feature: Is it a weekend?
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
     return [
         1, // Bias term (x0) - ALWAYS 1
@@ -51,11 +65,18 @@ const extractFeatures = (
         lagWeek1,
         valLagWeek2,
         temp,
+        temp * temp, // Non-linear temperature effect
         humidity || 70,
         Math.sin(timeAngle),
         Math.cos(timeAngle),
         Math.sin(dayAngle),
-        Math.cos(dayAngle)
+        Math.cos(dayAngle),
+        Math.sin(monthAngle),
+        Math.cos(monthAngle),
+        isHoliday ? 1 : 0,
+        isWeekend ? 1 : 0,
+        isPeak ? 1 : 0,
+        isOffPeak ? 1 : 0
     ];
 };
 
@@ -127,38 +148,68 @@ export const generateForecast = (
   history: LoadDataPoint[],
   startDate: Date,
   endDate: Date,
-  config: ForecastConfig = { learningRate: 0.1, epochs: 1000, historyWeeks: 8, adaptive: false },
+  config: ForecastConfig = { learningRate: 0.05, epochs: 2000, historyWeeks: 52, adaptive: true },
   fullDataForAdaptation?: LoadDataPoint[] // NEW: Optional full data for Online Learning during backtest
 ): ForecastPoint[] => {
   if (history.length < 48 * 7) return []; 
 
-  // 1. Prepare Training Data
+  // 1. Detect Structural Break (Scaling Factor)
+  // We compare the average load before and after 01/07/2025 to detect the scale of the 2 removed provinces
+  const breakDate = new Date(2025, 6, 1); // 01/07/2025
+  const breakTimestamp = breakDate.getTime();
+
+  const dataBefore = history.filter(d => d.timestamp < breakTimestamp);
+  const dataAfter = history.filter(d => d.timestamp >= breakTimestamp);
+
+  let scalingFactor = 1.0;
+  if (dataBefore.length > 0 && dataAfter.length > 0) {
+    const avgBefore = dataBefore.reduce((sum, d) => sum + d.value, 0) / dataBefore.length;
+    const avgAfter = dataAfter.reduce((sum, d) => sum + d.value, 0) / dataAfter.length;
+    
+    if (avgAfter < avgBefore * 0.95) {
+      scalingFactor = avgAfter / avgBefore;
+      console.log(`Structural break detected on 01/07/2025. Auto-scaling factor for old data: ${scalingFactor.toFixed(4)}`);
+    }
+  }
+
+  // 2. Prepare Training Data
   const historyMap = new Map<number, number>();
-  history.forEach(d => historyMap.set(d.timestamp, d.value));
+  history.forEach(d => {
+    const value = d.timestamp < breakTimestamp ? d.value * scalingFactor : d.value;
+    historyMap.set(d.timestamp, value);
+  });
 
   const trainX: number[][] = [];
   const trainY: number[] = [];
 
+  // Use more history for "Expert" level (up to 1 year if available)
   const cutoffTime = history[history.length - 1].timestamp - (config.historyWeeks * 7 * 24 * 3600 * 1000);
-  const trainingData = history.filter(d => d.timestamp >= cutoffTime);
+  
+  // SMARTER SELECTION: Ensure we include ALL past holidays if available, even outside the window
+  // This helps the model learn the "Holiday Effect" even with small windows
+  const specialDaysData = history.filter(d => d.timestamp < cutoffTime && (d.isHoliday || d.dayOfWeek === 0));
+  const windowData = history.filter(d => d.timestamp >= cutoffTime);
+  
+  const trainingData = [...specialDaysData, ...windowData];
 
   trainingData.forEach(d => {
-      const features = extractFeatures(d.timestamp, d.temp, d.humidity || 70, d.dayOfWeek, d.gIndex, historyMap);
+      const features = extractFeatures(d.timestamp, d.temp, d.humidity || 70, d.dayOfWeek, d.isHoliday || false, d.gIndex, historyMap);
       if (features) {
           trainX.push(features);
-          trainY.push(d.value);
+          const targetValue = d.timestamp < breakTimestamp ? d.value * scalingFactor : d.value;
+          trainY.push(targetValue);
       }
   });
 
   if (trainX.length < 50) return []; 
 
-  // 2. Train Initial Model
+  // 3. Train Initial Model
   const model = trainLinearModel(trainX, trainY, config);
   
-  // Clone weights for adaptive updates so we don't mess up the base model if needed later
+  // Clone weights for adaptive updates
   let currentWeights = [...model.weights];
 
-  // 3. Generate Forecast (Recursive + Adaptive)
+  // 4. Generate Forecast (Recursive + Adaptive)
   const resultPoints: ForecastPoint[] = [];
   let currentDay = new Date(startDate);
   currentDay.setHours(0, 0, 0, 0);
@@ -192,7 +243,6 @@ export const generateForecast = (
             temp = knownPoint.temp;
             humidity = knownPoint.humidity || 70;
         } else if (fullDataForAdaptation) {
-            // If in backtest mode, grab actual weather to simulate 'perfect' weather forecast or realtime reading
             const actualPoint = fullDataForAdaptation.find(d => d.timestamp === timestamp);
             if (actualPoint) {
                 temp = actualPoint.temp;
@@ -206,45 +256,59 @@ export const generateForecast = (
              temp = 29 + Math.cos(hourOffset) * 5;
         }
 
-        const features = extractFeatures(timestamp, temp, humidity, dayOfWeek, i, dynamicHistoryMap);
+        const isHoliday = checkHoliday(pointTime);
+
+        const features = extractFeatures(timestamp, temp, humidity, dayOfWeek, isHoliday, i, dynamicHistoryMap);
         
         let predictedVal = 0;
         let baselineVal = 0;
 
         if (features) {
-            // Apply Model using currentWeights
             const features_norm = features.map((val, j) => {
                 if (j === 0) return 1; 
                 return normalize(val, model.colMin[j], model.colMax[j]);
             });
 
             const normPred = features_norm.reduce((sum, x, j) => sum + x * currentWeights[j], 0);
-            predictedVal = denormalize(normPred, model.yMin, model.yMax);
+            const regressionVal = denormalize(normPred, model.yMin, model.yMax);
             
-            baselineVal = features[2]; // Lag 1 Week
+            baselineVal = features[2]; // Lag 1 Week (Same time last week)
 
+            // --- ENSEMBLE LOGIC ---
+            // We combine the ML Regression (good for weather/trends) 
+            // with the Baseline Persistence (good for exact daily shape)
+            
+            // IF HOLIDAY: 
+            // 1. The baseline (T-7) might be a normal day, so we should decrease its weight.
+            // 2. We apply a heuristic "Holiday Fatigue" if the model didn't learn it well.
+            if (isHoliday) {
+                // For holidays, we rely 100% on regression because regression should have learned the "isHoliday" negative weight
+                predictedVal = regressionVal;
+                
+                // Safety Check: If regressionVal is higher than 90% of last week's normal day, 
+                // it probably didn't learn the holiday effect. Force a 15% discount.
+                if (predictedVal > baselineVal * 0.9) {
+                    predictedVal = baselineVal * 0.82; // Typical deep drop for major holidays
+                }
+            } else {
+                // Weight: 70% Regression, 30% Baseline for stability
+                predictedVal = (regressionVal * 0.7) + (baselineVal * 0.3);
+            }
+            
             // --- ONLINE LEARNING / ADAPTATION STEP ---
             if (config.adaptive && fullDataForAdaptation) {
                 const actualPoint = fullDataForAdaptation.find(d => d.timestamp === timestamp);
                 if (actualPoint) {
                     const actualVal = actualPoint.value;
                     const actualValNorm = normalize(actualVal, model.yMin, model.yMax);
-                    
-                    // Calculate Error (Prediction - Target)
                     const error = normPred - actualValNorm;
-                    
-                    // Update Weights (Stochastic Gradient Descent Step)
-                    // We use a smaller learning rate for adaptation to avoid wild oscillations
-                    const adaptiveLR = 0.02; 
+                    const adaptiveLR = 0.01; // Slower adaptation for stability with many features
                     
                     for(let w=0; w<currentWeights.length; w++) {
-                        // w_new = w_old - alpha * error * feature_value
                         currentWeights[w] = currentWeights[w] - adaptiveLR * error * features_norm[w];
                     }
                 }
             }
-            // -----------------------------------------
-
         } else {
              predictedVal = 0;
         }

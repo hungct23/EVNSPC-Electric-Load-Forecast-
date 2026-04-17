@@ -62,6 +62,7 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ data }) => {
   const runModel = async (isBacktestMode: boolean) => {
     if (!data.length) return;
     setIsTraining(true);
+    setForecastResults([]); // Clear previous results to show fresh training
     
     // Allow UI to update before blocking with calculation
     setTimeout(() => {
@@ -149,7 +150,35 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ data }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `forecast_ml_${new Date().toISOString()}.csv`;
+    link.download = `forecast_flat_${new Date().toISOString()}.csv`;
+    link.click();
+  };
+
+  const handleExportDetailed = () => {
+    if (!forecastResults.length) return;
+    
+    // Group by date
+    const grouped: Record<string, number[]> = {};
+    forecastResults.forEach(pt => {
+      const date = pt.timestamp.toLocaleDateString('vi-VN');
+      if (!grouped[date]) grouped[date] = [];
+      grouped[date].push(parseFloat((pt.ensemble / 1000).toFixed(3)));
+    });
+
+    const exportData = Object.entries(grouped).map(([date, values]) => {
+      const row: any = { 'Ngày': date };
+      values.forEach((v, i) => {
+        row[`G${i + 1}`] = v;
+      });
+      return row;
+    });
+
+    const csv = Papa.unparse(exportData);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `forecast_48_cycles_${new Date().toISOString()}.csv`;
     link.click();
   };
 
@@ -239,136 +268,145 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ data }) => {
     <div className="space-y-6 animate-fade-in pb-10">
       
       {/* Methodology Info Box - Fixed High Contrast */}
-      <div className="bg-white border border-indigo-100 rounded-xl p-6 shadow-sm flex items-start gap-5 relative overflow-hidden">
-         <div className="absolute top-0 left-0 w-1 h-full bg-indigo-500"></div>
-         <div className="p-3 bg-indigo-50 rounded-2xl shrink-0">
-             <BrainCircuit className="text-indigo-600" size={28} />
+      <div className="bg-white border border-indigo-100/60 rounded-[2rem] p-8 shadow-xl shadow-indigo-900/5 flex items-start gap-8 relative overflow-hidden group">
+         <div className="absolute top-0 left-0 w-2 h-full bg-indigo-600"></div>
+         <div className="p-4 bg-indigo-50 rounded-2xl shrink-0 group-hover:scale-110 transition-transform duration-500">
+             <BrainCircuit className="text-indigo-600" size={32} />
          </div>
          <div className="flex-1">
-            <h4 className="font-bold text-slate-800 text-lg uppercase tracking-tight flex items-center gap-2">
+            <h4 className="font-black text-slate-900 text-xl uppercase tracking-tight flex items-center gap-3">
                 Mô hình Machine Learning (Hồi quy Đa biến)
-                {config.adaptive && <span className="text-[10px] bg-indigo-600 text-white px-2 py-0.5 rounded-full flex items-center gap-1"><Zap size={10} fill="currentColor"/> Adaptive Mode</span>}
+                {config.adaptive && <span className="text-[10px] bg-indigo-600 text-white px-3 py-1 rounded-full flex items-center gap-1.5 shadow-lg shadow-indigo-900/30 animate-pulse"><Zap size={10} fill="currentColor"/> Adaptive Mode Active</span>}
             </h4>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-               Hệ thống sử dụng thuật toán <strong>Gradient Descent (SGD)</strong> kết hợp với kỹ thuật <strong>Recursive Forecasting</strong>.
-               Đặc biệt, chế độ <strong>Adaptive Learning</strong> cho phép mô hình tự cập nhật trọng số ngay lập tức khi phát hiện sai số trong quá trình dự báo (Online Learning).
+            <p className="text-sm text-slate-500 mt-3 leading-relaxed font-medium">
+               Hệ thống triển khai thuật toán <strong>Stochastic Gradient Descent (SGD)</strong> kết hợp với kỹ thuật <strong>Recursive Autoregression</strong>.
+               Chế độ <strong>Online Learning</strong> được kích hoạt mặc định để tự điều chỉnh trọng số (Weights) theo biến động thực tế của phụ tải.
             </p>
-            <div className="flex flex-wrap gap-3 mt-4 text-xs font-medium">
-                <div className="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-full text-slate-700 border border-slate-200">
-                    <div className="w-2 h-2 bg-green-500 rounded-full"></div> Lags: T-24h (Hôm qua) & T-7 (Tuần trước)
+            <div className="flex flex-wrap gap-4 mt-6">
+                <div className="flex items-center gap-3 bg-slate-50 px-4 py-2 rounded-xl text-slate-700 border border-slate-100 shadow-sm">
+                    <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-ping"></div> 
+                    <span className="text-xs font-bold uppercase tracking-wider">Lags: T-24h, T-7 & T-14</span>
                 </div>
-                <div className="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-full text-slate-700 border border-slate-200">
-                     <div className="w-2 h-2 bg-orange-500 rounded-full"></div> Weather: Nhiệt độ & Độ ẩm
+                <div className="flex items-center gap-3 bg-slate-50 px-4 py-2 rounded-xl text-slate-700 border border-slate-100 shadow-sm">
+                     <div className="w-2.5 h-2.5 bg-orange-500 rounded-full"></div> 
+                     <span className="text-xs font-bold uppercase tracking-wider">Weather Integration</span>
                 </div>
-                <div className="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-full text-slate-700 border border-slate-200">
-                     <div className="w-2 h-2 bg-blue-500 rounded-full"></div> Time: Chu kỳ Giờ & Thứ (Sin/Cos)
+                <div className="flex items-center gap-3 bg-slate-50 px-4 py-2 rounded-xl text-slate-700 border border-slate-100 shadow-sm">
+                     <div className="w-2.5 h-2.5 bg-indigo-500 rounded-full"></div> 
+                     <span className="text-xs font-bold uppercase tracking-wider">Cyclical Time Features</span>
                 </div>
             </div>
          </div>
       </div>
 
       {/* Control Panel - ML Config */}
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-        <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wide mb-6 flex items-center gap-2 border-b border-slate-100 pb-3">
-          <Settings2 size={16} className="text-indigo-600"/> CẤU HÌNH HUẤN LUYỆN (TRAINING CONFIG)
+      <div className="bg-white p-10 rounded-[2rem] border border-slate-200 shadow-xl shadow-slate-200/40">
+        <h3 className="text-xs font-black text-slate-400 uppercase tracking-[0.3em] mb-10 flex items-center gap-3">
+          <Settings2 size={16} className="text-indigo-600"/> Cấu hình Tham số Huấn luyện
         </h3>
         
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 mb-10">
             {/* Dates */}
-            <div className="space-y-4">
-                <label className="block text-xs font-bold text-slate-600 uppercase">Khoảng thời gian dự báo</label>
-                <div className="flex gap-2">
-                     <div className="relative flex-1 opacity-70">
-                        <label className="absolute -top-4 left-0 text-[10px] text-slate-400 font-semibold">Bắt đầu (Tự động)</label>
-                        <Calendar size={14} className="absolute left-2.5 top-3 text-slate-500 pointer-events-none" />
-                        <input 
-                            type="date" 
-                            value={startDateStr} 
-                            disabled 
-                            className="w-full pl-9 border border-slate-200 bg-slate-100 text-slate-500 rounded-lg text-sm p-2.5 cursor-not-allowed shadow-inner" 
-                        />
+            <div className="space-y-6">
+                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Phạm vi thời gian dự báo</label>
+                <div className="flex gap-4">
+                     <div className="relative flex-1 opacity-50 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                        <label className="text-[10px] text-slate-400 font-black uppercase tracking-tighter mb-1 block">Bắt đầu</label>
+                        <div className="flex items-center gap-2">
+                          <Calendar size={14} className="text-slate-400" />
+                          <span className="text-sm font-bold text-slate-500">{startDateStr}</span>
+                        </div>
                      </div>
-                     <span className="self-center text-slate-300 font-bold">-</span>
-                     <div className="relative flex-1">
-                        <label className="absolute -top-4 left-0 text-[10px] text-slate-600 font-bold">Kết thúc</label>
-                        <Calendar size={14} className="absolute left-2.5 top-3 text-slate-500 pointer-events-none" />
-                        <input 
-                            type="date" 
-                            value={endDateStr} 
-                            onChange={(e) => setEndDateStr(e.target.value)} 
-                            className="w-full pl-9 border border-slate-300 rounded-lg text-sm p-2.5 bg-white text-slate-900 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 transition-all shadow-sm font-medium" 
-                        />
+                     <span className="self-center text-slate-200 font-black">/</span>
+                     <div className="relative flex-1 bg-white p-4 rounded-2xl border-2 border-slate-100 hover:border-indigo-100 transition-colors shadow-sm">
+                        <label className="text-[10px] text-indigo-500 font-black uppercase tracking-tighter mb-1 block">Kết thúc</label>
+                        <div className="flex items-center gap-2">
+                          <Calendar size={14} className="text-indigo-400" />
+                          <input 
+                              type="date" 
+                              value={endDateStr} 
+                              onChange={(e) => setEndDateStr(e.target.value)} 
+                              className="w-full bg-transparent text-sm font-black text-slate-900 outline-none cursor-pointer" 
+                          />
+                        </div>
                      </div>
                 </div>
             </div>
 
             {/* Hyperparameters */}
-            <div className="space-y-4">
-                <label className="block text-xs font-bold text-slate-600 flex items-center gap-1 uppercase">
-                    <Cpu size={14} /> Epochs & Adaptive
-                </label>
-                <div className="flex items-center gap-4 bg-slate-50 p-2 rounded-lg border border-slate-200">
-                    <input 
-                        type="range" 
-                        min="500" 
-                        max="5000" 
-                        step="500" 
-                        value={config.epochs} 
-                        onChange={(e) => setConfig({...config, epochs: parseInt(e.target.value)})}
-                        className="flex-1 h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                    />
-                    <span className="text-sm font-bold text-indigo-700 bg-white px-3 py-1 rounded shadow-sm border border-indigo-100 min-w-[60px] text-center">{config.epochs}</span>
+            <div className="space-y-6">
+                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Cấp độ học sâu (Epochs)</label>
+                <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200">
+                    <div className="flex items-center gap-6 mb-4">
+                        <input 
+                            type="range" 
+                            min="500" 
+                            max="5000" 
+                            step="500" 
+                            value={config.epochs} 
+                            onChange={(e) => setConfig({...config, epochs: parseInt(e.target.value)})}
+                            className="flex-1 h-2 bg-slate-300 rounded-full appearance-none cursor-pointer accent-indigo-600"
+                        />
+                        <span className="text-lg font-black text-indigo-600 tabular-nums w-12">{config.epochs}</span>
+                    </div>
                 </div>
                 {/* Adaptive Toggle */}
-                <div className="flex items-center justify-between p-2 rounded-lg border border-indigo-100 bg-indigo-50">
-                    <span className="text-xs font-bold text-indigo-900 flex items-center gap-1"><BrainCircuit size={14}/> Tự động tối ưu (Online Learning)</span>
+                <div className="flex items-center justify-between p-4 rounded-2xl border-2 border-indigo-100 bg-indigo-50/30 group">
+                    <span className="text-xs font-black text-indigo-800 uppercase tracking-tight flex items-center gap-2">
+                        <BrainCircuit size={16} className="text-indigo-600"/> Tự động tối ưu
+                    </span>
                     <label className="relative inline-flex items-center cursor-pointer">
                         <input type="checkbox" checked={config.adaptive} onChange={(e) => setConfig({...config, adaptive: e.target.checked})} className="sr-only peer" />
-                        <div className="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                        <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                     </label>
                 </div>
             </div>
 
             {/* History Window */}
-            <div className="space-y-4">
-                <label className="block text-xs font-bold text-slate-600 uppercase">Dữ liệu huấn luyện</label>
-                <select 
-                    value={config.historyWeeks}
-                    onChange={(e) => setConfig({...config, historyWeeks: parseInt(e.target.value)})}
-                    className="w-full border border-slate-300 rounded-lg text-sm p-2.5 bg-white text-slate-900 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 transition-all shadow-sm"
-                >
-                    <option value="4">4 Tuần (Nhanh - Ít dữ liệu)</option>
-                    <option value="8">8 Tuần (Khuyến nghị)</option>
-                    <option value="12">12 Tuần (Chính xác cao)</option>
-                    <option value="24">24 Tuần (Deep History)</option>
-                </select>
-                <p className="text-[10px] text-slate-500 italic mt-1">Độ lớn tập dữ liệu quá khứ dùng để tìm quy luật.</p>
+            <div className="space-y-6">
+                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Cửa sổ dữ liệu lịch sử</label>
+                <div className="relative">
+                  <select 
+                      value={config.historyWeeks}
+                      onChange={(e) => setConfig({...config, historyWeeks: parseInt(e.target.value)})}
+                      className="w-full bg-white border-2 border-slate-100 hover:border-indigo-100 transition-all rounded-2xl p-5 text-sm font-black text-slate-900 outline-none appearance-none shadow-sm cursor-pointer"
+                  >
+                      <option value="4">4 Tuần (Nhanh / Minimal)</option>
+                      <option value="8">8 Tuần (Khuyến nghị / Standard)</option>
+                      <option value="12">12 Tuần (Chính xác / High-Res)</option>
+                      <option value="24">24 Tuần (Chuyên sâu / Full Year)</option>
+                  </select>
+                  <div className="absolute right-5 top-6 pointer-events-none text-slate-400">
+                    <Sliders size={18} />
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider italic">Dữ liệu càng dài, xu hướng mùa vụ càng chính xác.</p>
             </div>
         </div>
 
-        <div className="flex items-center gap-3 border-t border-slate-100 pt-5">
+        <div className="flex items-center gap-4 border-t border-slate-100 pt-10">
             <button 
               onClick={() => runModel(true)}
               disabled={isTraining}
-              className="px-5 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-bold rounded-lg flex items-center justify-center gap-2 transition disabled:opacity-50 shadow-sm"
+              className="px-8 py-4 bg-white border-2 border-slate-100 hover:border-indigo-100 text-slate-600 text-[11px] font-black uppercase tracking-widest rounded-2xl flex items-center justify-center gap-3 transition-all disabled:opacity-30 active:scale-95"
             >
-              <RotateCcw size={16} /> 
-              <span>Backtest (Kiểm chứng)</span>
+              <RotateCcw size={18} /> 
+              <span>Backtest Validation</span>
             </button>
             <button 
               onClick={() => runModel(false)}
               disabled={isTraining}
-              className="flex-1 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-sm font-bold rounded-lg flex items-center justify-center gap-2 transition shadow-lg shadow-indigo-200 disabled:opacity-80 disabled:cursor-wait"
+              className="flex-1 px-8 py-4 bg-slate-900 hover:bg-indigo-600 text-white text-[11px] font-black uppercase tracking-[0.2em] rounded-2xl flex items-center justify-center gap-4 transition-all duration-300 shadow-2xl shadow-indigo-200 disabled:bg-slate-800 disabled:cursor-wait active:scale-[0.98] group"
             >
               {isTraining ? (
                   <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                    <span>Đang huấn luyện mô hình...</span>
+                    <div className="w-5 h-5 border-[3px] border-white/20 border-t-white rounded-full animate-spin"></div>
+                    <span className="animate-pulse">Engine Initializing...</span>
                   </>
               ) : (
                   <>
-                    <Play size={16} /> 
-                    <span>Huấn luyện & Dự báo ngay</span>
+                    <Play size={18} className="group-hover:translate-x-1 transition-transform" /> 
+                    <span>Khởi chạy Dự báo Chuyên gia</span>
                   </>
               )}
             </button>
@@ -508,13 +546,21 @@ export const ForecastTab: React.FC<ForecastTabProps> = ({ data }) => {
             <div className="flex justify-between items-center mb-6">
               <div>
                 <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                    <Activity size={20} className="text-indigo-600" /> Kết quả Dự báo từ Mô hình ML
+                    <Activity size={20} className="text-indigo-600" /> Kết quả Dự báo từ Mô hình Ensemble (ML + Baseline)
                 </h3>
-                <p className="text-sm text-slate-500 mt-1">Mô hình đã hội tụ sau {config.epochs} epochs. Dữ liệu bao gồm tính toán đệ quy (recursive).</p>
+                <p className="text-sm text-slate-500 mt-1">Mô hình kết hợp Hồi quy Đa biến (70%) và Dữ liệu quá khứ (30%) để tối ưu độ ổn định.</p>
+                <div className="mt-2 flex items-center gap-2 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-2 py-1 rounded w-fit">
+                   <ShieldCheck size={12} /> HUẤN LUYỆN TRỰC TIẾP TRÊN TRÌNH DUYỆT (LOCAL TRAINING SUCCESS)
+                </div>
               </div>
-              <button onClick={handleExport} className="px-3 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md flex items-center gap-2 transition">
-                <Download size={14} /> Xuất CSV
-              </button>
+              <div className="flex gap-2">
+                <button onClick={handleExport} className="px-3 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md flex items-center gap-2 transition">
+                  <Download size={14} /> Xuất CSV (Phẳng)
+                </button>
+                <button onClick={handleExportDetailed} className="px-3 py-1.5 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md flex items-center gap-2 transition border border-indigo-100">
+                  <Download size={14} /> Xuất 48 Chu kỳ (EVN)
+                </button>
+              </div>
             </div>
             <div className="h-96 w-full">
               <ResponsiveContainer width="100%" height="100%">

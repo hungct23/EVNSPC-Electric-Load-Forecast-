@@ -135,41 +135,55 @@ export const PatternTab: React.FC<PatternTabProps> = ({ data }) => {
   return (
     <div className="space-y-6 animate-fade-in pb-10">
       {/* Insight Card */}
-      <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm flex flex-col md:flex-row gap-6">
+      <div className="bg-white rounded-[2rem] p-10 border border-slate-200/60 shadow-xl shadow-slate-200/40 flex flex-col md:flex-row gap-10">
         <div className="flex-1">
-          <h3 className="flex items-center gap-2 text-lg font-bold text-slate-800 mb-3">
-            <Info size={20} className="text-orange-500" />
-            Nhận định Đặc điểm Phụ tải
-          </h3>
-          <div className="prose prose-sm text-slate-700">
-            <p className="mb-2">
-              <strong className="text-slate-900">Hình dạng:</strong> {insight?.hasDip 
-                ? "Biểu đồ có hình dạng 'yên ngựa' (Saddle-shaped) với giảm tải trưa rõ rệt. Đây là đặc trưng của phụ tải có thành phần sinh hoạt và thương mại cao." 
-                : "Biểu đồ tương đối bằng phẳng vào giờ cao điểm ngày, cho thấy thành phần công nghiệp ổn định."
-              }
-            </p>
-            <p>
-              <strong className="text-slate-900">Đỉnh phụ tải:</strong> {insight?.eveningDominant
-                ? `Đỉnh tối (${insight.peakLoad} MW) cao hơn đỉnh sáng. Chênh lệch ${insight.peakDiff} MW. Cần chú ý nguồn phủ đỉnh tối (thủy điện/nhiệt điện).`
-                : `Đỉnh sáng chiếm ưu thế. Chênh lệch ${insight.peakDiff} MW so với đỉnh tối.`
-              }
-            </p>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
+              <Info size={24} />
+            </div>
+            <h3 className="text-xl font-black text-slate-900 tracking-tight">
+              Phân tích Đặc tính Vận hành
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-slate-700">
+            <div className="bg-slate-50/50 p-6 rounded-2xl border border-slate-100">
+              <p className="text-[10px] font-black text-indigo-500 uppercase tracking-[0.2em] mb-3">Hình dạng đồ thị</p>
+              <p className="text-sm font-bold leading-relaxed text-slate-800">
+                {insight?.hasDip 
+                  ? "Đồ thị hình 'Yên ngựa' (Saddle-shaped). Giảm tải trưa rõ rệt từ 11:30 - 13:30. Đây là đặc trưng của khu vực có tỷ trọng sinh hoạt và dịch vụ lớn." 
+                  : "Đồ thị dạng 'Công nghiệp'. Phụ tải duy trì ổn định trong giờ hành chính, cho thấy thành phần sản xuất chiếm ưu thế."
+                }
+              </p>
+            </div>
+            <div className="bg-slate-50/50 p-6 rounded-2xl border border-slate-100">
+              <p className="text-[10px] font-black text-rose-500 uppercase tracking-[0.2em] mb-3">Đỉnh phụ tải (Peak)</p>
+              <p className="text-sm font-bold leading-relaxed text-slate-800">
+                {insight?.eveningDominant
+                  ? `Đỉnh tối (${insight.peakLoad} MW) cao hơn đỉnh ngày. Chênh lệch ${insight.peakDiff} MW. Hệ thống nhạy cảm với tiêu dùng dân dụng vào buổi tối.`
+                  : `Đỉnh ngày chiếm ưu thế. Hệ thống chịu áp lực lớn nhất vào giờ cao điểm sản xuất.`
+                }
+              </p>
+            </div>
           </div>
         </div>
-        <div className="md:w-64 bg-slate-50 rounded-lg p-4 border border-slate-100 flex flex-col justify-center space-y-3">
-          <div className="flex justify-between items-center">
-             <span className="text-xs text-slate-500 font-medium">Phụ tải nền (Base)</span>
-             <span className="text-sm font-bold text-slate-700">{insight?.baseLoad} MW</span>
+        <div className="md:w-72 bg-slate-900 rounded-3xl p-8 flex flex-col justify-center space-y-6 shadow-2xl shadow-indigo-900/20">
+          <div>
+            <div className="flex justify-between items-center mb-2">
+               <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Phụ tải nền</span>
+               <span className="text-lg font-black text-indigo-400">{insight?.baseLoad} <span className="text-[10px]">MW</span></span>
+            </div>
+            <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+               <div className="bg-indigo-500 h-full rounded-full" style={{ width: '40%' }}></div>
+            </div>
           </div>
-          <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-             <div className="bg-blue-500 h-full" style={{ width: '40%' }}></div>
-          </div>
-          <div className="flex justify-between items-center pt-2 border-t border-slate-200">
-             <span className="text-xs text-slate-500 font-medium">Phụ tải đỉnh (Peak)</span>
-             <span className="text-sm font-bold text-red-600">{insight?.peakLoad} MW</span>
-          </div>
-          <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-             <div className="bg-red-500 h-full" style={{ width: '90%' }}></div>
+          <div>
+            <div className="flex justify-between items-center mb-2">
+               <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Phụ tải đỉnh</span>
+               <span className="text-lg font-black text-rose-500">{insight?.peakLoad} <span className="text-[10px]">MW</span></span>
+            </div>
+            <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+               <div className="bg-rose-500 h-full rounded-full" style={{ width: '90%' }}></div>
+            </div>
           </div>
         </div>
       </div>

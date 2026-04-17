@@ -4,9 +4,9 @@ import { getDayInfo } from '../utils/dataProcessing';
 import { 
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   Line, ReferenceArea, Legend, ComposedChart, ReferenceDot, Label,
-  ScatterChart, Scatter, ZAxis
+  ScatterChart, Scatter, ZAxis, BarChart, Bar
 } from 'recharts';
-import { TrendingUp, TrendingDown, Battery, Calendar, Filter, RefreshCw, AlertTriangle, ThermometerSun, Info } from 'lucide-react';
+import { TrendingUp, TrendingDown, Battery, Calendar, Filter, RefreshCw, AlertTriangle, ThermometerSun, Info, Clock, Zap } from 'lucide-react';
 
 interface OverviewTabProps {
   data: LoadDataPoint[];
@@ -63,12 +63,40 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
         totalEnergy, 
         maxLoad: maxVal / 1000, 
         minLoad: minVal / 1000,
+        avgLoad: (filteredData.reduce((sum, d) => sum + d.value, 0) / filteredData.length) / 1000,
         maxDate,
         minDate
       },
       pmaxPoint: maxPoint
     };
   }, [filteredData]);
+
+  // Hourly Distribution Analysis
+  const hourlyAnalysis = useMemo(() => {
+    if (!filteredData.length) return [];
+    const hourlyMap: Record<number, { sum: number, count: number }> = {};
+    
+    filteredData.forEach(d => {
+      const hour = Math.floor((d.gIndex - 1) / 2);
+      if (!hourlyMap[hour]) hourlyMap[hour] = { sum: 0, count: 0 };
+      hourlyMap[hour].sum += d.value;
+      hourlyMap[hour].count += 1;
+    });
+
+    return Object.entries(hourlyMap).map(([hour, data]) => ({
+      hour: parseInt(hour),
+      timeLabel: `${hour.padStart(2, '0')}:00`,
+      avgLoad: parseFloat(((data.sum / data.count) / 1000).toFixed(2))
+    })).sort((a, b) => a.hour - b.hour);
+  }, [filteredData]);
+
+  // Top 5 Peak Days
+  const topPeakDays = useMemo(() => {
+    if (!dailyData.length) return [];
+    return [...dailyData]
+      .sort((a, b) => b.max - a.max)
+      .slice(0, 5);
+  }, [dailyData]);
 
   // Weather Correlation Data
   const weatherAnalysis = useMemo(() => {
@@ -95,10 +123,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
     });
 
     const numerator = (n * sumXY) - (sumX * sumY);
-    const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+    const xVar = (n * sumX2 - sumX * sumX);
+    const yVar = (n * sumY2 - sumY * sumY);
+    const denominator = Math.sqrt(xVar * yVar);
     const correlation = denominator === 0 ? 0 : numerator / denominator;
+    
+    // Simple Linear Regression Slope: b = (n*sumXY - sumX*sumY) / (n*sumX2 - (sumX)^2)
+    const slope = xVar === 0 ? 0 : numerator / xVar;
+    const avgLoad = sumY / n;
+    const percentChangePerDegree = avgLoad === 0 ? 0 : (slope / avgLoad) * 100;
 
-    return { scatterData, correlation };
+    return { scatterData, correlation, percentChangePerDegree };
   }, [filteredData]);
 
   // Prepare Chart Data with Split Series for Coloring
@@ -207,6 +242,86 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
     return null;
   };
 
+  const [selectedYear, setSelectedYear] = useState<string>('');
+
+  // Get available years from monthlyData
+  const availableYears = useMemo(() => {
+    const years = new Set<string>();
+    Object.keys(monthlyData).forEach(key => {
+      const year = key.split('/')[1];
+      if (year) years.add(year);
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [monthlyData]);
+
+  // Set default year to the latest one
+  useEffect(() => {
+    if (availableYears.length > 0 && !selectedYear) {
+      setSelectedYear(availableYears[0]);
+    }
+  }, [availableYears]);
+
+  // Filter monthly data by year
+  const filteredMonthlyData = useMemo(() => {
+    if (!selectedYear) return monthlyData;
+    const filtered: Record<string, MonthlyStat> = {};
+    Object.entries(monthlyData).forEach(([key, stat]) => {
+      if (key.endsWith(`/${selectedYear}`)) {
+        filtered[key] = stat;
+      }
+    });
+    return filtered;
+  }, [monthlyData, selectedYear]);
+
+  // Monthly Stats Section Redesign
+  const monthlyStatsContent = useMemo(() => {
+    const entries = (Object.entries(filteredMonthlyData) as [string, MonthlyStat][])
+      .sort((a, b) => {
+        const m1 = parseInt(a[0].split('/')[0]);
+        const m2 = parseInt(b[0].split('/')[0]);
+        return m1 - m2;
+      });
+
+    if (entries.length === 0) return null;
+
+    return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        {entries.map(([key, stat]) => {
+          const month = key.split('/')[0];
+          const avgDaily = (stat.totalSum / stat.days) / 1000000;
+          
+          return (
+            <div key={key} className="bg-white p-5 rounded-2xl border border-slate-200/60 shadow-sm hover:shadow-xl hover:shadow-indigo-500/5 hover:border-indigo-200 transition-all duration-300 group">
+              <div className="flex justify-between items-center mb-4">
+                <span className="text-lg font-black text-slate-900 group-hover:text-indigo-600 transition-colors tracking-tight">Tháng {month}</span>
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{selectedYear}</span>
+              </div>
+              <div className="space-y-3">
+                <div className="flex justify-between items-center">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-tight">Sản lượng:</span>
+                  <span className="text-sm font-black text-slate-900">{(stat.totalSum / 1000000).toFixed(2)} GWh</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-tight">TB Ngày:</span>
+                  <span className="text-sm font-black text-indigo-600 tracking-tight">{avgDaily.toFixed(3)} GWh</span>
+                </div>
+                <div className="pt-3 mt-3 border-t border-slate-100 flex justify-between items-end">
+                  <div>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Pmax</p>
+                    <p className="text-lg font-black text-rose-600 leading-none">{(stat.pmax / 1000).toFixed(1)} <span className="text-[10px] font-bold">MW</span></p>
+                  </div>
+                  <p className="text-[10px] font-bold text-slate-400 text-right leading-tight bg-slate-50 px-2 py-1 rounded-lg">
+                    {stat.pmaxDate.split(' ')[0]}
+                  </p>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }, [filteredMonthlyData, selectedYear]);
+
   if (!data.length) return null;
 
   return (
@@ -262,7 +377,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition">
           <div className="flex justify-between items-start">
             <div>
@@ -271,6 +386,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
             </div>
             <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
               <Battery size={20} />
+            </div>
+          </div>
+        </div>
+        <div className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition">
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-sm font-medium text-slate-500">Phụ tải Trung bình</p>
+              <h3 className="text-2xl font-bold text-orange-600 mt-1">{kpis?.avgLoad.toFixed(1)} MW</h3>
+            </div>
+            <div className="p-2 bg-orange-50 text-orange-600 rounded-lg">
+              <Zap size={20} />
             </div>
           </div>
         </div>
@@ -448,6 +574,80 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
         </div>
       </div>
 
+      {/* Smart Insights Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Hourly Distribution Chart */}
+        <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm">
+          <div className="flex items-center gap-2 mb-6">
+            <Clock className="text-blue-500" size={20} />
+            <h3 className="text-lg font-bold text-slate-800">Đặc tính Phụ tải theo Giờ (Trung bình)</h3>
+          </div>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={hourlyAnalysis}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="timeLabel" tick={{ fontSize: 10 }} />
+                <YAxis tick={{ fontSize: 10 }} label={{ value: 'MW', angle: -90, position: 'insideLeft', fontSize: 10 }} />
+                <Tooltip 
+                  contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                  cursor={{ fill: '#f8fafc' }}
+                />
+                <Bar dataKey="avgLoad" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-4 italic">
+            * Biểu đồ thể hiện mức tiêu thụ trung bình tại mỗi khung giờ trong giai đoạn đã chọn.
+          </p>
+        </div>
+
+        {/* Top Peak Days & Insights */}
+        <div className="space-y-6">
+          <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm">
+            <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+              <TrendingUp size={14} /> Top 5 Ngày có Pmax cao nhất
+            </h3>
+            <div className="space-y-3">
+              {topPeakDays.map((day, idx) => (
+                <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
+                  <div className="flex items-center gap-3">
+                    <span className={`w-6 h-6 flex items-center justify-center rounded-full text-[10px] font-bold ${idx === 0 ? 'bg-red-100 text-red-600' : 'bg-slate-200 text-slate-600'}`}>
+                      {idx + 1}
+                    </span>
+                    <span className="text-sm font-medium text-slate-700">{day.dateStr}</span>
+                    {day.isHoliday && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded">Lễ</span>}
+                  </div>
+                  <span className="text-sm font-bold text-slate-900">{(day.max / 1000).toFixed(1)} MW</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-gradient-to-br from-slate-900 to-slate-800 p-6 rounded-xl shadow-lg text-white">
+            <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+              <Info size={14} /> Thông tin vận hành
+            </h3>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-400">Hệ số phụ tải (LF):</span>
+                <span className="text-sm font-bold text-emerald-400">
+                  {kpis ? ((kpis.avgLoad / kpis.maxLoad) * 100).toFixed(1) : 0}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-400">Độ lệch Pmax/Pmin:</span>
+                <span className="text-sm font-bold text-orange-400">
+                  {kpis ? (kpis.maxLoad / kpis.minLoad).toFixed(2) : 0} lần
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed pt-2 border-t border-white/10">
+                Gợi ý: Hệ số LF càng cao (gần 100%) thể hiện phụ tải càng ổn định, giúp tối ưu hóa việc vận hành nguồn điện.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Weather Impact Analysis Section */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white p-6 rounded-xl border border-slate-100 shadow-sm">
@@ -517,7 +717,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
             <div className="p-4 bg-orange-50 rounded-xl border border-orange-100">
               <p className="text-xs font-bold text-orange-600 uppercase mb-1">Dự báo xu hướng</p>
               <p className="text-sm font-medium text-orange-800 leading-relaxed">
-                Khi nhiệt độ tăng 1°C, phụ tải có xu hướng tăng khoảng <span className="font-bold">{(weatherAnalysis.correlation * 10).toFixed(1)}%</span> so với mức trung bình.
+                Khi nhiệt độ tăng 1°C, phụ tải có xu hướng <span className="font-bold">{weatherAnalysis.percentChangePerDegree >= 0 ? 'tăng' : 'giảm'}</span> khoảng <span className="font-bold">{Math.abs(weatherAnalysis.percentChangePerDegree).toFixed(1)}%</span> so với mức trung bình.
               </p>
             </div>
           </div>
@@ -527,36 +727,39 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, dailyData, month
         </div>
       </div>
 
-      {/* Monthly Stats */}
-      <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="flex items-center gap-2 mb-4">
-          <Calendar className="text-slate-400" size={20} />
-          <h3 className="text-lg font-bold text-slate-800">Thống kê theo Tháng</h3>
+      {/* Monthly Stats Redesigned */}
+      <div className="bg-slate-50/50 p-6 rounded-2xl border border-slate-100 shadow-sm overflow-hidden" id="monthly-stats-section">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+          <div className="flex items-center gap-2">
+            <Calendar className="text-blue-500" size={22} />
+            <h3 className="text-xl font-black text-slate-800 tracking-tight">Thống kê theo Tháng</h3>
+          </div>
+          
+          <div className="flex items-center gap-3 bg-white p-1 rounded-lg border border-slate-200 shadow-sm">
+            <span className="text-xs font-bold text-slate-500 px-2">Năm:</span>
+            {availableYears.map(year => (
+              <button
+                key={year}
+                onClick={() => setSelectedYear(year)}
+                className={`px-4 py-1.5 rounded-md text-xs font-bold transition-all ${
+                  selectedYear === year 
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-100' 
+                    : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {year}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm text-left">
-            <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3">Tháng</th>
-                <th className="px-4 py-3 text-right">Tổng (GWh)</th>
-                <th className="px-4 py-3 text-right">TB Ngày (GWh)</th>
-                <th className="px-4 py-3 text-right">Pmax (MW)</th>
-                <th className="px-4 py-3">Ngày Pmax</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(Object.entries(monthlyData) as [string, MonthlyStat][]).map(([key, stat]) => (
-                <tr key={key} className="hover:bg-slate-50 transition-colors text-slate-700">
-                  <td className="px-4 py-3 font-semibold">{key}</td>
-                  <td className="px-4 py-3 text-right">{(stat.totalSum / 1000000).toFixed(2)}</td>
-                  <td className="px-4 py-3 text-right">{((stat.totalSum / stat.days) / 1000000).toFixed(3)}</td>
-                  <td className="px-4 py-3 text-right text-orange-600 font-bold">{(stat.pmax / 1000).toFixed(2)}</td>
-                  <td className="px-4 py-3 text-slate-500 text-xs">{stat.pmaxDate}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+        {monthlyStatsContent}
+
+        {Object.keys(filteredMonthlyData).length === 0 && (
+          <div className="py-12 text-center">
+            <p className="text-slate-400 text-sm italic">Không có dữ liệu cho năm {selectedYear}</p>
+          </div>
+        )}
       </div>
     </div>
   );
